@@ -1,6 +1,12 @@
+
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
 from database import get_connection
+
+import app_routes
+
 
 app = FastAPI(
     title="Student Marketplace API",
@@ -8,6 +14,23 @@ app = FastAPI(
     version="1.0.0"
 )
 
+# Allow the Flutter application running locally in Chrome
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Install additional application routes
+app_routes.install(app)
+
+
+# ============================================================
+# MODELS
+# ============================================================
 
 class ProductCreate(BaseModel):
     name: str
@@ -16,15 +39,27 @@ class ProductCreate(BaseModel):
     seller_id: int
 
 
+# ============================================================
+# GENERAL ROUTES
+# ============================================================
+
 @app.get("/")
 def home():
-    return {"message": "Welcome to the Student Marketplace API"}
+    return {
+        "message": "Welcome to the Student Marketplace API"
+    }
 
 
 @app.get("/health")
 def health():
-    return {"status": "API is running"}
+    return {
+        "status": "API is running"
+    }
 
+
+# ============================================================
+# PRODUCT ROUTES
+# ============================================================
 
 @app.get("/products")
 def get_products():
@@ -33,8 +68,7 @@ def get_products():
 
     try:
         cursor.execute("SELECT * FROM product")
-        products = cursor.fetchall()
-        return products
+        return cursor.fetchall()
     finally:
         cursor.close()
         connection.close()
@@ -50,6 +84,7 @@ def get_product(product_id: int):
             "SELECT * FROM product WHERE product_id = %s",
             (product_id,)
         )
+
         product = cursor.fetchone()
 
         if product is None:
@@ -63,49 +98,7 @@ def get_product(product_id: int):
         cursor.close()
         connection.close()
 
-@app.put("/products/{product_id}")
-def update_product(product_id: int, product: dict):
-    connection = get_connection()
-    cursor = connection.cursor()
 
-    try:
-        cursor.execute(
-            """
-            UPDATE product
-            SET category_id = %s, name = %s, price = %s,
-                seller_id = %s
-            WHERE product_id = %s
-            """,
-            (
-                product["category_id"],
-                product["name"],
-                product["price"],
-                product["seller_id"],
-                product_id
-            )
-        )
-
-        if cursor.rowcount == 0:
-            cursor.execute(
-                "SELECT product_id FROM product WHERE product_id = %s",
-                (product_id,)
-            )
-            if cursor.fetchone() is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Product not found"
-                )
-
-        connection.commit()
-        return {"message": "Product updated successfully"}
-
-    except Exception:
-        connection.rollback()
-        raise
-
-    finally:
-        cursor.close()
-        connection.close()
 @app.post("/products")
 def create_product(product: ProductCreate):
     connection = get_connection()
@@ -113,9 +106,11 @@ def create_product(product: ProductCreate):
 
     try:
         cursor.execute(
-            """INSERT INTO product
-            (name, category_id, price, seller_id)
-            VALUES (%s, %s, %s, %s)""",
+            """
+            INSERT INTO product
+                (name, category_id, price, seller_id)
+            VALUES (%s, %s, %s, %s)
+            """,
             (
                 product.name,
                 product.category_id,
@@ -133,6 +128,58 @@ def create_product(product: ProductCreate):
     finally:
         cursor.close()
         connection.close()
+
+
+@app.put("/products/{product_id}")
+def update_product(product_id: int, product: dict):
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            """
+            UPDATE product
+            SET category_id = %s,
+                name = %s,
+                price = %s,
+                seller_id = %s
+            WHERE product_id = %s
+            """,
+            (
+                product["category_id"],
+                product["name"],
+                product["price"],
+                product["seller_id"],
+                product_id
+            )
+        )
+
+        if cursor.rowcount == 0:
+            cursor.execute(
+                "SELECT product_id FROM product WHERE product_id = %s",
+                (product_id,)
+            )
+
+            if cursor.fetchone() is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Product not found"
+                )
+
+        connection.commit()
+
+        return {
+            "message": "Product updated successfully"
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        cursor.close()
+        connection.close()
+
 
 @app.delete("/products/{product_id}")
 def delete_product(product_id: int):
@@ -153,7 +200,9 @@ def delete_product(product_id: int):
 
         connection.commit()
 
-        return {"message": "Product deleted successfully"}
+        return {
+            "message": "Product deleted successfully"
+        }
 
     except Exception:
         connection.rollback()
@@ -163,19 +212,30 @@ def delete_product(product_id: int):
         cursor.close()
         connection.close()
 
+
+# ============================================================
+# STUDENT ROUTES
+# ============================================================
+
 @app.get("/students")
 def get_students():
     connection = get_connection()
     cursor = connection.cursor(dictionary=True)
 
     try:
-        cursor.execute("SELECT student_id, name, email, phone_number FROM student")
-        students = cursor.fetchall()
-        return students
+        cursor.execute(
+            """
+            SELECT student_id, name, email, phone_number
+            FROM student
+            """
+        )
+
+        return cursor.fetchall()
 
     finally:
         cursor.close()
         connection.close()
+
 
 @app.post("/students")
 def add_student(student: dict):
@@ -183,15 +243,10 @@ def add_student(student: dict):
     cursor = connection.cursor()
 
     try:
-        
-        cursor.execute("SELECT DATABASE()")
-        print("DATABASE USED:", cursor.fetchone())
-
-        cursor.execute("SHOW COLUMNS FROM student")
-        print("COLUMNS FOUND:", [row[0] for row in cursor.fetchall()])
         cursor.execute(
             """
-            INSERT INTO student (name, email, phone_number, password)
+            INSERT INTO student
+                (name, email, phone_number, password)
             VALUES (%s, %s, %s, %s)
             """,
             (
@@ -203,7 +258,10 @@ def add_student(student: dict):
         )
 
         connection.commit()
-        return {"message": "Student added successfully"}
+
+        return {
+            "message": "Student added successfully"
+        }
 
     except Exception:
         connection.rollback()
@@ -212,6 +270,11 @@ def add_student(student: dict):
     finally:
         cursor.close()
         connection.close()
+
+
+# ============================================================
+# CATEGORY ROUTES
+# ============================================================
 
 @app.get("/categories")
 def get_categories():
@@ -220,13 +283,13 @@ def get_categories():
 
     try:
         cursor.execute("SELECT * FROM category")
-        categories = cursor.fetchall()
-        return categories
+        return cursor.fetchall()
 
     finally:
         cursor.close()
         connection.close()
-       
+
+
 @app.post("/categories")
 def add_category(category: dict):
     connection = get_connection()
@@ -234,12 +297,18 @@ def add_category(category: dict):
 
     try:
         cursor.execute(
-            "INSERT INTO category (category_name) VALUES (%s)",
+            """
+            INSERT INTO category (category_name)
+            VALUES (%s)
+            """,
             (category["category_name"],)
         )
 
         connection.commit()
-        return {"message": "Category added successfully"}
+
+        return {
+            "message": "Category added successfully"
+        }
 
     except Exception:
         connection.rollback()
@@ -249,6 +318,11 @@ def add_category(category: dict):
         cursor.close()
         connection.close()
 
+
+# ============================================================
+# ORDER ROUTES
+# ============================================================
+
 @app.get("/orders")
 def get_orders():
     connection = get_connection()
@@ -256,12 +330,12 @@ def get_orders():
 
     try:
         cursor.execute("SELECT * FROM orders")
-        orders = cursor.fetchall()
-        return orders
+        return cursor.fetchall()
 
     finally:
         cursor.close()
         connection.close()
+
 
 @app.post("/orders")
 def add_order(order: dict):
@@ -271,7 +345,8 @@ def add_order(order: dict):
     try:
         cursor.execute(
             """
-            INSERT INTO orders (buyers_id, order_date, total_amount)
+            INSERT INTO orders
+                (buyers_id, order_date, total_amount)
             VALUES (%s, %s, %s)
             """,
             (
@@ -282,7 +357,10 @@ def add_order(order: dict):
         )
 
         connection.commit()
-        return {"message": "Order added successfully"}
+
+        return {
+            "message": "Order added successfully"
+        }
 
     except Exception:
         connection.rollback()
@@ -291,7 +369,8 @@ def add_order(order: dict):
     finally:
         cursor.close()
         connection.close()
-        
+
+
 @app.get("/orders/{order_id}")
 def get_order(order_id: int):
     connection = get_connection()
@@ -306,7 +385,10 @@ def get_order(order_id: int):
         order = cursor.fetchone()
 
         if order is None:
-            return {"message": "Order not found"}
+            raise HTTPException(
+                status_code=404,
+                detail="Order not found"
+            )
 
         return order
 
@@ -314,31 +396,7 @@ def get_order(order_id: int):
         cursor.close()
         connection.close()
 
-@app.delete("/orders/{order_id}")
-def delete_order(order_id: int):
-    connection = get_connection()
-    cursor = connection.cursor()
 
-    try:
-        cursor.execute(
-            "DELETE FROM orders WHERE order_id = %s",
-            (order_id,)
-        )
-
-        connection.commit()
-
-        if cursor.rowcount == 0:
-            return {"message": "Order not found"}
-
-        return {"message": "Order deleted successfully"}
-
-    except Exception:
-        connection.rollback()
-        raise
-
-    finally:
-        cursor.close()
-        connection.close()
 @app.put("/orders/{order_id}")
 def update_order(order_id: int, order: dict):
     connection = get_connection()
@@ -361,12 +419,23 @@ def update_order(order_id: int, order: dict):
             )
         )
 
+        if cursor.rowcount == 0:
+            cursor.execute(
+                "SELECT order_id FROM orders WHERE order_id = %s",
+                (order_id,)
+            )
+
+            if cursor.fetchone() is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Order not found"
+                )
+
         connection.commit()
 
-        if cursor.rowcount == 0:
-            return {"message": "Order not found or unchanged"}
-
-        return {"message": "Order updated successfully"}
+        return {
+            "message": "Order updated successfully"
+        }
 
     except Exception:
         connection.rollback()
@@ -375,7 +444,44 @@ def update_order(order_id: int, order: dict):
     finally:
         cursor.close()
         connection.close()
-       
+
+
+@app.delete("/orders/{order_id}")
+def delete_order(order_id: int):
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            "DELETE FROM orders WHERE order_id = %s",
+            (order_id,)
+        )
+
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=404,
+                detail="Order not found"
+            )
+
+        connection.commit()
+
+        return {
+            "message": "Order deleted successfully"
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
+# ============================================================
+# ORDER ITEM ROUTES
+# ============================================================
+
 @app.post("/order-items")
 def add_order_item(item: dict):
     connection = get_connection()
@@ -386,19 +492,27 @@ def add_order_item(item: dict):
             "SELECT price FROM product WHERE product_id = %s",
             (item["product_id"],)
         )
+
         product = cursor.fetchone()
 
         if product is None:
-            raise HTTPException(status_code=404, detail="Product not found")
+            raise HTTPException(
+                status_code=404,
+                detail="Product not found"
+            )
 
         cursor.execute(
             "SELECT order_id FROM orders WHERE order_id = %s",
             (item["order_id"],)
         )
+
         order = cursor.fetchone()
 
         if order is None:
-            raise HTTPException(status_code=404, detail="Order not found")
+            raise HTTPException(
+                status_code=404,
+                detail="Order not found"
+            )
 
         quantity = item["quantity"]
 
@@ -426,12 +540,15 @@ def add_order_item(item: dict):
 
         cursor.execute(
             """
-            SELECT COALESCE(SUM(quantity * unit_price), 0) AS total
+            SELECT COALESCE(
+                SUM(quantity * unit_price), 0
+            ) AS total
             FROM order_items
             WHERE order_id = %s
             """,
             (item["order_id"],)
         )
+
         total = cursor.fetchone()["total"]
 
         cursor.execute(
@@ -462,6 +579,7 @@ def add_order_item(item: dict):
         cursor.close()
         connection.close()
 
+
 @app.get("/order-items")
 def get_order_items():
     connection = get_connection()
@@ -469,8 +587,7 @@ def get_order_items():
 
     try:
         cursor.execute("SELECT * FROM order_items")
-        items = cursor.fetchall()
-        return items
+        return cursor.fetchall()
 
     finally:
         cursor.close()
